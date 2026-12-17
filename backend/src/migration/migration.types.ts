@@ -107,4 +107,12 @@ export abstract class SchemaMigration {
 
   /** Compensating action undoing `contract()`. */
   abstract rollbackContract(): Promise<void>;
+
+  /**
+   * Optional: the raw DDL statement(s) `rollbackContract()` will execute, declared purely so
+   * a migration's up/down DDL can be checked for symmetry (#880) — e.g. that every index
+   * `plannedContractSql()` drops is recreated here. Advisory metadata only, same as
+   * `plannedContractSql()` above — `rollbackContract()` still does the real work.
+   */
+  plannedRollbackContractSql?(): string[];
 }
