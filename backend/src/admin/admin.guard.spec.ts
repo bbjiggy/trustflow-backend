@@ -1,12 +1,20 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Keypair } from '@stellar/stellar-sdk';
 import { AdminGuard } from './admin.guard';
-import { validateEnv, resetEnvConfig } from '../config/env.config';
+import { validateEnv, resetEnvConfig, JWT_AUDIENCE } from '../config/env.config';
 
-function contextWithAddress(address: string | undefined): ExecutionContext {
+/**
+ * `aud` defaults to `JWT_AUDIENCE` — standing in for a token JwtAuthGuard's own audience
+ * check already passed — so most tests below exercise only the allow-list check AdminGuard
+ * itself owns. Pass an explicit `aud` to exercise AdminGuard's independent audience check.
+ */
+function contextWithAddress(
+  address: string | undefined,
+  aud: string | undefined = JWT_AUDIENCE,
+): ExecutionContext {
   return {
     switchToHttp: () => ({
-      getRequest: () => ({ user: address === undefined ? undefined : { address } }),
+      getRequest: () => ({ user: address === undefined ? undefined : { address, aud } }),
     }),
   } as unknown as ExecutionContext;
 }
@@ -73,5 +81,24 @@ describe('AdminGuard', () => {
     const guard = new AdminGuard();
 
     expect(() => guard.canActivate(contextWithAddress('GANYONE'))).toThrow(ForbiddenException);
+  });
+
+  it('rejects an allow-listed caller whose token carries the wrong (or no) audience claim (#1038)', () => {
+    // Defense in depth: even a correctly allow-listed address must not get through on a
+    // token that wasn't minted with this API's audience — independent of the role check.
+    setAdminAddresses('GADMIN1');
+    const guard = new AdminGuard();
+
+    expect(() => guard.canActivate(contextWithAddress('GADMIN1', 'some-other-audience'))).toThrow(
+      ForbiddenException,
+    );
+
+    // A token with no `aud` claim at all (e.g. one minted before this check existed).
+    const contextWithNoAudienceClaim = {
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { address: 'GADMIN1' } }),
+      }),
+    } as unknown as ExecutionContext;
+    expect(() => guard.canActivate(contextWithNoAudienceClaim)).toThrow(ForbiddenException);
   });
 });
