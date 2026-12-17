@@ -51,6 +51,8 @@ export interface MigrationRun {
   rollbackReason?: string;
   auditNote?: string;
   adminAddress?: string;
+  /** The migration's content checksum at the time this run completed (#882). */
+  appliedChecksum?: string;
 }
 
 /** Result of processing a single bounded backfill batch. */
