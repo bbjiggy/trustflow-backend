@@ -174,21 +174,22 @@ type RateTierConfig = {
   duration: number;
 };
 
-/** Rate tier configurations. */
-const RATE_TIER_CONFIGS: Record<string, RateTierConfig> = {
-  [RateTier.ANONYMOUS]: { points: 60, duration: 60 },
-  [RateTier.AUTHENTICATED]: { points: 300, duration: 60 },
-  [RateTier.HIGH_REPUTATION]: { points: 1000, duration: 60 },
-};
-
-/** Determines the effective tier config for a request. */
-function getTierConfig(
+/**
+ * Determines the effective tier config for a request, reading tier defaults from
+ * `RATE_LIMIT_TIERS` — the single source of truth for every tier this guard knows about
+ * (#1040). A second, separately-maintained copy of that table here previously meant a tier
+ * added to the enum without a matching entry added to this copy would silently fall through
+ * to the `!config` branch; route-level limits still can't go missing the same way, since
+ * `RateLimitGuard` runs globally via `APP_GUARD` on every route and only ever assigns `tier`
+ * one of `RATE_LIMIT_TIERS`'s own keys (never an unmapped value) — but reading the one table
+ * everywhere removes the drift risk entirely rather than relying on that invariant holding.
+ */
+export function getTierConfig(
   tier: keyof typeof RATE_LIMIT_TIERS,
   requestedPoints?: number,
   requestedDuration?: number,
 ): RateTierConfig {
-  const config = RATE_TIER_CONFIGS[tier];
-  if (!config) return RATE_TIER_CONFIGS[RateTier.ANONYMOUS];
+  const config = RATE_LIMIT_TIERS[tier] ?? RATE_LIMIT_TIERS[RateTier.ANONYMOUS];
   // If points/duration were explicitly overridden via decorator, use those
   return {
     points: requestedPoints ?? config.points,
@@ -592,9 +593,9 @@ export class RateLimitGuard implements CanActivate {
 
     if (Array.isArray(tierConfigOrDecisions)) {
       decisions = tierConfigOrDecisions;
-      tierConfig = RATE_TIER_CONFIGS[tier] ?? { points: DEFAULT_POINTS, duration: DEFAULT_DURATION };
+      tierConfig = RATE_LIMIT_TIERS[tier] ?? { points: DEFAULT_POINTS, duration: DEFAULT_DURATION };
     } else {
-      tierConfig = tierConfigOrDecisions ?? RATE_TIER_CONFIGS[tier] ?? { points: DEFAULT_POINTS, duration: DEFAULT_DURATION };
+      tierConfig = tierConfigOrDecisions ?? RATE_LIMIT_TIERS[tier] ?? { points: DEFAULT_POINTS, duration: DEFAULT_DURATION };
       decisions = maybeDecisions ?? [];
     }
 

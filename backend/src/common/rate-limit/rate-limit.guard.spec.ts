@@ -4,8 +4,9 @@ import { Reflector, APP_GUARD } from '@nestjs/core';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
-import { RateLimitGuard } from './rate-limit.guard';
+import { RateLimitGuard, getTierConfig } from './rate-limit.guard';
 import { REDIS_CLIENT } from '../redis/redis.module';
+import { RateTier, RATE_LIMIT_TIERS } from './rate-tiers';
 import {
   SKIP_RATE_LIMIT,
   RATE_LIMIT_POINTS,
@@ -245,6 +246,50 @@ describe('RateLimitGuard', () => {
       const { context } = mockContext();
       await expect(guard.canActivate(context)).resolves.toBe(true);
       expect(mockRedis.pipeline).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('tier config fallback for unmapped routes (#1040)', () => {
+    it('falls back to the ANONYMOUS tier default, never to unlimited, for a tier with no entry', () => {
+      // RateLimitGuard is registered globally via APP_GUARD and only ever assigns `tier`
+      // one of RATE_LIMIT_TIERS's own keys, so a "new route with no config entry" can't
+      // reach this function with an unmapped tier value through the real request path —
+      // but the lookup itself must still fail safe (a conservative default), not fail open
+      // (no limit at all), in case that invariant is ever broken by a future change.
+      const unmapped = 'SOME_FUTURE_TIER_NOBODY_REGISTERED' as unknown as RateTier;
+      expect(getTierConfig(unmapped)).toEqual(RATE_LIMIT_TIERS[RateTier.ANONYMOUS]);
+    });
+
+    it('every known tier already has a config entry, by construction (single source of truth)', () => {
+      for (const tier of Object.values(RateTier)) {
+        expect(getTierConfig(tier).points).toBe(RATE_LIMIT_TIERS[tier].points);
+        expect(getTierConfig(tier).duration).toBe(RATE_LIMIT_TIERS[tier].duration);
+      }
+    });
+
+    it('still enforces a real, non-unlimited bucket on a route that carries no @RateLimit() decorator at all', async () => {
+      // No RATE_LIMIT_POINTS/RATE_LIMIT_DURATION metadata is set on this route (the default
+      // reflector below returns undefined for both) — proving a freshly added, undecorated
+      // route is limited by the ANONYMOUS tier default rather than left unprotected.
+      mockRedis.queueResults([[null, [1, 0]]]);
+      const { context } = mockContext({ routePath: '/brand-new-route-nobody-configured' });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+
+      expect(mockRedis.rateLimitCheck).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        60, // ANONYMOUS tier default — applied with zero route-specific configuration
+        60_000,
+        120_000,
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(String),
+        expect.any(Number),
+      );
     });
   });
 
