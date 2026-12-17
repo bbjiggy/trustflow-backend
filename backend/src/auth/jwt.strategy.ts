@@ -103,3 +103,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     };
   }
 }
+
+/** Default page-size cap for auth list reads (#1178). */
+export const DEFAULT_AUTH_LIST_PAGE_SIZE = 50;
+
+export function capAuthListPageSize(requested?: number, max = 100): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+    return DEFAULT_AUTH_LIST_PAGE_SIZE;
+  }
+  return Math.min(Math.floor(requested), max);
+}

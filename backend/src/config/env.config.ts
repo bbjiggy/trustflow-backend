@@ -70,9 +70,15 @@ const EnvSchema = z
     // JWT_SECRET is required in production but may fall back to a clearly-marked
     // test-only default in non-production environments so local dev/test can boot
     // without a real secret. Production without a secret must fail fast.
-    JWT_SECRET: z.string().optional(),
+    JWT_SECRET: z
+      .string()
+      .trim()
+      .min(1, 'JWT_SECRET must not be an empty string')
+      .optional(),
     JWT_SECRET_PREVIOUS: z
       .string()
+      .trim()
+      .min(1, 'JWT_SECRET_PREVIOUS must not be an empty string')
       .optional()
       .describe('Previous JWT signing secret kept active during a rotation overlap window'),
     ADMIN_ADDRESSES: z

@@ -109,6 +109,7 @@ export class EscrowReleaseTransactionBuilderService {
     }
 
     const account = await this.rpcServer.getAccount(sourceAccount);
+    this.assertSingleSignatureAccount(account, sourceAccount);
     const contract = new Contract(this.config.contractId);
     const operation = contract.call(
       RELEASE_ENTRYPOINT,
@@ -226,5 +227,37 @@ export class EscrowReleaseTransactionBuilderService {
       feeAccount,
       innerTransactionHash: innerTx.hash().toString('hex'),
     };
+  }
+
+  /**
+   * Verifies that the loaded source account does not require multi-signature
+   * authorization (#1082). Building a single-signature unsigned transaction for
+   * a multi-sig source account would fail silently at submission with `tx_bad_auth`.
+   */
+  private assertSingleSignatureAccount(account: unknown, sourceAccount: string): void {
+    const candidate = account as {
+      signers?: Array<{ key?: string; weight?: number }>;
+      thresholds?: { med_threshold?: number; low_threshold?: number; high_threshold?: number };
+    };
+    const signers = Array.isArray(candidate?.signers) ? candidate.signers : null;
+    const thresholds = candidate?.thresholds;
+
+    if (!signers && !thresholds) {
+      return;
+    }
+
+    const masterSigner = signers?.find(s => s.key === sourceAccount);
+    const masterWeight = masterSigner?.weight ?? 1;
+    const requiredThreshold = thresholds?.med_threshold ?? 1;
+    const hasMultipleSigners = (signers?.length ?? 0) > 1;
+
+    if (hasMultipleSigners || requiredThreshold > masterWeight) {
+      throw new BadRequestException(
+        `Multi-signature source account ${sourceAccount} is not supported for release transactions ` +
+          `(required medium threshold=${requiredThreshold}, master weight=${masterWeight}, ` +
+          `signers=${signers?.length ?? 1}). Configure a single-signature source account or collect ` +
+          `all required signatures externally before submitting.`,
+      );
+    }
   }
 }
