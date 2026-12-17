@@ -1,4 +1,5 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { Keypair } from '@stellar/stellar-sdk';
 import { AdminGuard } from './admin.guard';
 import { validateEnv, resetEnvConfig } from '../config/env.config';
 
@@ -40,6 +41,17 @@ describe('AdminGuard', () => {
     const guard = new AdminGuard();
 
     expect(guard.canActivate(contextWithAddress('GADMIN2'))).toBe(true);
+  });
+
+  it('allows a caller whose configured address was pasted with different casing (#1037)', () => {
+    // A real Stellar ed25519 public key, since normalizeAdminAddress only recognizes casing
+    // variants of a decodable StrKey — 'GADMIN1'-style fixtures elsewhere in this file aren't
+    // valid StrKeys, so they round-trip through normalization unchanged instead.
+    const canonical = Keypair.random().publicKey();
+    setAdminAddresses(canonical.toLowerCase());
+    const guard = new AdminGuard();
+
+    expect(guard.canActivate(contextWithAddress(canonical))).toBe(true);
   });
 
   it('rejects a caller whose address is not in ADMIN_ADDRESSES', () => {

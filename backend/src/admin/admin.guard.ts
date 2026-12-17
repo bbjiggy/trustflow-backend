@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { SanitizedLogger } from '../common/logging/sanitized-logger';
 import { config } from '../config/env.config';
-import { parseAdminAddresses } from './admin-addresses.util';
+import { normalizeAdminAddress, parseAdminAddresses } from './admin-addresses.util';
 
 /**
  * Restricts access to addresses listed in `ADMIN_ADDRESSES` (comma-separated Stellar public
@@ -31,7 +31,7 @@ export class AdminGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const address: string | undefined = request.user?.address;
 
-    if (!address || !this.adminAddresses.has(address)) {
+    if (!address || !this.adminAddresses.has(normalizeAdminAddress(address))) {
       this.logger.warn(`Admin access denied for ${address ?? 'unauthenticated caller'}`);
       throw new ForbiddenException('Admin access required');
     }
